@@ -602,38 +602,57 @@
 
     const filters = $$('[data-media-filter]');
     const status = $("#media-library-status");
-    const posterByLabel = new Map(
-      MEDIA_LIBRARY.filter((item) => item.type === "image").map((item) => [item.label, item.src]),
+
+    /*
+     * Las fotos reales vienen con fecha y, cuando pertenecen al mismo trabajo,
+     * terminan en _1, _2, _3...  La galería debe mostrar el trabajo como una
+     * sola tarjeta, no cada archivo por separado.
+     */
+    const datedMedia = MEDIA_LIBRARY.filter((item) =>
+      /^\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}_UTC(?:_\d+)?$/i.test(item.label),
     );
+    const groups = new Map();
+
+    datedMedia.forEach((item) => {
+      const groupKey = item.label.replace(/_\d+$/i, "");
+      if (!groups.has(groupKey)) groups.set(groupKey, []);
+      groups.get(groupKey).push(item);
+    });
+
+    const groupedMedia = [...groups.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([key, items], index) => ({
+        key,
+        index: index + 1,
+        items,
+        types: new Set(items.map((item) => item.type)),
+        cover: items.find((item) => item.type === "image") || items[0],
+      }));
 
     const render = (filter = "all") => {
-      const items = filter === "all" ? MEDIA_LIBRARY : MEDIA_LIBRARY.filter((item) => item.type === filter);
+      const items = groupedMedia.filter((group) => filter === "all" || group.types.has(filter));
       const fragment = document.createDocumentFragment();
 
       grid.replaceChildren();
-      items.forEach((item) => {
+      items.forEach((group) => {
         const card = document.createElement("article");
         card.className = "media-library__card";
 
         const media = document.createElement("div");
         media.className = "media-library__media";
 
-        if (item.type === "video") {
+        if (group.cover.type === "video") {
           const video = document.createElement("video");
-          video.controls = true;
           video.muted = true;
-          video.loop = true;
           video.playsInline = true;
           video.preload = "none";
-          video.src = item.src;
-          const poster = posterByLabel.get(item.label);
-          if (poster) video.poster = poster;
-          video.setAttribute("aria-label", `Video de trabajo ${item.label}`);
+          video.src = group.cover.src;
+          video.setAttribute("aria-label", `Video del proyecto ${group.index}`);
           media.append(video);
         } else {
           const image = document.createElement("img");
-          image.src = item.src;
-          image.alt = `Trabajo realizado por Alcor Muebles: ${item.label}`;
+          image.src = group.cover.src;
+          image.alt = `Proyecto realizado por Alcor Muebles ${group.index}`;
           image.loading = "lazy";
           image.decoding = "async";
           media.append(image);
@@ -643,16 +662,21 @@
         caption.className = "media-library__caption";
         const type = document.createElement("span");
         type.className = "media-library__type";
-        type.textContent = item.type === "video" ? "Video" : "Fotografía";
-        caption.append(type, item.label.replaceAll("_", " "));
+        const photoCount = group.items.filter((item) => item.type === "image").length;
+        const videoCount = group.items.filter((item) => item.type === "video").length;
+        type.textContent = `Proyecto ${String(group.index).padStart(2, "0")}`;
+        const summary = [];
+        if (photoCount) summary.push(`${photoCount} ${photoCount === 1 ? "foto" : "fotos"}`);
+        if (videoCount) summary.push(`${videoCount} ${videoCount === 1 ? "video" : "videos"}`);
+        caption.append(type, summary.join(" · "));
         card.append(media, caption);
         fragment.append(card);
       });
 
       grid.append(fragment);
       if (status) {
-        const label = filter === "all" ? "archivos" : filter === "video" ? "videos" : "fotografías";
-        status.textContent = `${items.length} ${label} disponibles.`;
+        const label = filter === "all" ? "proyectos" : filter === "video" ? "proyectos con video" : "proyectos con fotos";
+        status.textContent = `${items.length} ${label}.`;
       }
     };
 
